@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9f5">
+  <title>Machine Translation(Only EN and CN）</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M3 5h12M9 2v3m-5 5c2 3 4 5 8 7M13 5c-1 6-5 10-10 13m10 3 5-13 5 13m-8-4h6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 7V5h16v2m-8-1v13m-4 0h8"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 24 24"><path d="m7 7 10 10m0-10L7 17"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Z"/><path d="M14 3v5h5M8 12h7m-7 4h5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  </svg>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="wordmark" href="#top"><span class="brand-icon"><svg><use href="#i-logo"/></svg></span>译室<span lang="en">Translation Studio</span></a>
+      <nav aria-label="页面导航"><a href="#text-workspace">文本翻译</a><a href="#document-workspace">文档翻译</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <h1 lang="en">Machine Translation<span>(Only EN and CN）</span></h1>
+      <div class="specimen" aria-hidden="true"><span>文</span><i>A</i></div>
+    </div>
+    <section id="text-workspace" aria-labelledby="text-heading">
+      <div class="section-head">
+        <h2 id="text-heading"><svg><use href="#i-text"/></svg>文本翻译</h2>
+        <div class="section-options">
+          <label class="auto-control" hidden><input id="text-spelling" type="checkbox" role="switch" checked><span class="switch" aria-hidden="true"></span>英文拼写纠正</label>
+          <label class="auto-control"><input id="auto" type="checkbox" role="switch" checked><span class="switch" aria-hidden="true"></span>自动翻译</label>
+        </div>
+      </div>
+      <div class="editor">
+        <div class="pane source-pane">
+          <div class="language"><span class="language-code" id="source-code">ZH</span><span id="source-lang">中文</span><span class="role">原文</span></div>
+          <textarea id="source" rows="5" aria-label="输入原文" lang="zh" placeholder="在这里输入中文…" spellcheck="false"></textarea>
+          <div class="pane-footer">
+            <span class="count" id="source-count">0 字符</span>
+            <div class="actions">
+              <button class="icon-btn clear" id="clear" title="清空原文" aria-label="清空原文" disabled><svg><use href="#i-clear"/></svg></button>
+              <button class="primary" id="translate" title="翻译（Ctrl 或 ⌘ + Enter）" disabled><svg><use href="#i-logo"/></svg><span>翻译</span></button>
+            </div>
+          </div>
+        </div>
+        <button class="swap" id="swap" aria-label="交换源语言和目标语言" title="交换语言"><svg><use href="#i-swap"/></svg></button>
+        <div class="pane target-pane">
+          <div class="language"><span class="language-code" id="target-code">EN</span><span id="target-lang">英语</span><span class="role">译文</span></div>
+          <textarea id="target" rows="5" lang="en" aria-label="译文" aria-describedby="word-warnings" placeholder="译文将显示在这里…" readonly></textarea>
+          <div class="pane-footer"><span class="count" id="target-count">0 字符</span><button class="copy" id="copy" disabled><svg><use id="copy-icon" href="#i-copy"/></svg><span id="copy-label">复制译文</span></button></div>
+        </div>
+      </div>
+      <div id="word-warnings" class="word-warnings" aria-live="polite" aria-atomic="true"></div>
+      <p id="text-status" class="status" role="status" aria-live="polite"></p>
+      <div id="spelling-suggestions" class="spelling-suggestions" role="group" aria-labelledby="suggestion-prompt" hidden>
+        <span id="suggestion-prompt"></span>
+        <div id="suggestion-choices" class="suggestion-choices"></div>
+      </div>
+    </section>
+    <section id="document-workspace" aria-labelledby="doc-heading">
+      <div class="section-head">
+        <h2 id="doc-heading"><svg><use href="#i-doc"/></svg>文档翻译</h2>
+        <label class="auto-control" hidden><input id="doc-spelling" type="checkbox" role="switch" checked><span class="switch" aria-hidden="true"></span>英文拼写纠正</label>
+      </div>
+      <div class="document-card">
+        <button type="button" id="dropzone" class="dropzone" aria-describedby="file-hint">
+          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span>
+          <span class="drop-copy"><strong id="file-name">点击选择或拖入文档</strong><span id="file-hint">PDF、DOCX、DOC · 最大 20 MB</span></span>
+        </button>
+        <input id="file" type="file" accept=".pdf,.docx,.doc" hidden>
+        <div class="doc-actions">
+          <label for="doc-direction">文档翻译方向</label>
+          <div class="doc-controls">
+            <select id="doc-direction"><option value="zh-en">中文 → 英语</option><option value="en-zh">英语 → 中文</option></select>
+            <button class="export" id="export" disabled><svg><use href="#i-download"/></svg><span>翻译并下载</span></button>
+          </div>
+        </div>
+        <div class="progress" id="doc-progress" role="progressbar" aria-label="正在翻译文档" hidden></div>
+      </div>
+      <p id="doc-status" class="status" role="status" aria-live="polite"></p>
+      <div id="doc-word-warnings" class="word-warnings" aria-live="polite" aria-atomic="true"></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,80 @@
+{
+  "direction": "zh-en",
+  "data_dir": "data\\mixed-en-zh",
+  "dataset": "IWSLT2017+OpenSubtitles2016",
+  "config": "en-zh",
+  "revision": "mixed-v1",
+  "split": "test",
+  "split_sha256": "ec6fde2e942f6cc79bab7e7982b074ad17e15c51d7f763a880d5753c866674af",
+  "model_name": "OPUS-MT (pretrained)",
+  "model_id": "Helsinki-NLP/opus-mt-zh-en@cf109095479db38d6df799875e34039d4938aaa6",
+  "checkpoint_sha256": "9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0",
+  "sentences": 10549,
+  "subset_seed": null,
+  "checkpoint_epoch": null,
+  "beam_size": 3,
+  "device": "cuda",
+  "model": {
+    "BLEU": 21.274976710433634,
+    "chrF2": 45.39167414796628,
+    "EM": 3.099819888141056
+  },
+  "copy_source": {
+    "BLEU": 0.0029204315365408346,
+    "chrF2": 0.5396575901553767,
+    "EM": 0.009479571523367144
+  },
+  "signature": {
+    "BLEU": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.5.1",
+    "chrF2": "nrefs:1|case:mixed|eff:yes|nc:6|nw:0|space:no|version:2.5.1"
+  },
+  "by_source_length": {
+    "1-20": {
+      "sentences": 5395,
+      "BLEU": 22.42165730837297,
+      "chrF2": 43.02223495857964,
+      "EM": 5.9314179796107505
+    },
+    "21-40": {
+      "sentences": 3254,
+      "BLEU": 21.577487801253092,
+      "chrF2": 45.62556157109616,
+      "EM": 0.215119852489244
+    },
+    "41+": {
+      "sentences": 1900,
+      "BLEU": 20.457483564534222,
+      "chrF2": 46.63683118711232,
+      "EM": 0.0
+    }
+  },
+  "model_metadata": {
+    "source_model": "Helsinki-NLP/opus-mt-zh-en",
+    "model_revision": "cf109095479db38d6df799875e34039d4938aaa6",
+    "weight_sha256": "9d8ceb91d103ef89400c9d9d62328b4858743cf8924878aee3b8afc594242ce0",
+    "target_language_tag": null,
+    "adaptation": "zero-shot",
+    "source_max_tokens": 96,
+    "target_max_tokens": 96,
+    "length_penalty": 0.6,
+    "dtype": "torch.float16",
+    "transformers_version": "4.57.3",
+    "truncated_sources": 9,
+    "outputs_at_length_limit": 17
+  },
+  "by_corpus": {
+    "iwslt2017": {
+      "sentences": 8549,
+      "BLEU": 21.20596906204064,
+      "chrF2": 45.91696084318468,
+      "EM": 2.047023043630834
+    },
+    "opensubtitles2016": {
+      "sentences": 2000,
+      "BLEU": 22.165870440377045,
+      "chrF2": 39.70253556897983,
+      "EM": 7.6
+    }
+  },
+  "source_length_unit": "non-whitespace characters"
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "epoch": 1,
+    "train_loss": 4.684752230153752,
+    "valid_loss": 4.084528171009422,
+    "valid_by_direction": {
+      "zh-en": 3.462612785233051,
+      "en-zh": 4.706443556785793
+    },
+    "seconds": 114.24
+  },
+  {
+    "epoch": 2,
+    "train_loss": 3.868709992575753,
+    "valid_loss": 3.852453315330834,
+    "valid_by_direction": {
+      "zh-en": 3.2479115226809614,
+      "en-zh": 4.456995107980706
+    },
+    "seconds": 108.16
+  },
+  {
+    "epoch": 3,
+    "train_loss": 3.672763484851499,
+    "valid_loss": 3.7221969862094086,
+    "valid_by_direction": {
+      "zh-en": 3.119940727516384,
+      "en-zh": 4.3244532449024335
+    },
+    "seconds": 107.41
+  },
+  {
+    "epoch": 4,
+    "train_loss": 3.5524193376678093,
+    "valid_loss": 3.620238577791751,
+    "valid_by_direction": {
+      "zh-en": 3.0267449011436858,
+      "en-zh": 4.213732254439816
+    },
+    "seconds": 106.98
+  },
+  {
+    "epoch": 5,
+    "train_loss": 3.4594818664424385,
+    "valid_loss": 3.54378762856219,
+    "valid_by_direction": {
+      "zh-en": 2.9540669804306723,
+      "en-zh": 4.133508276693708
+    },
+    "seconds": 106.97
+  },
+  {
+    "epoch": 6,
+    "train_loss": 3.381447340726864,
+    "valid_loss": 3.4872785600205605,
+    "valid_by_direction": {
+      "zh-en": 2.9058071200411213,
+      "en-zh": 4.06875
+    },
+    "seconds": 107.48
+  },
+  {
+    "epoch": 7,
+    "train_loss": 3.314044252980083,
+    "valid_loss": 3.4351058184504533,
+    "valid_by_direction": {
+      "zh-en": 2.8521652928973986,
+      "en-zh": 4.018046344003508
+    },
+    "seconds": 107.86
+  },
+  {
+    "epoch": 8,
+    "train_loss": 3.258480587880292,
+    "valid_loss": 3.402750669313119,
+    "valid_by_direction": {
+      "zh-en": 2.8286651184990728,
+      "en-zh": 3.976836220127165
+    },
+    "seconds": 107.97
+  },
+  {
+    "epoch": 9,
+    "train_loss": 3.2183844880358627,
+    "valid_loss": 3.3797679131198977,
+    "valid_by_direction": {
+      "zh-en": 2.8071398330365502,
+      "en-zh": 3.952395993203245
+    },
+    "seconds": 108.08
+  },
+  {
+    "epoch": 10,
+    "train_loss": 3.1933393299747954,
+    "valid_loss": 3.3703584705089886,
+    "valid_by_direction": {
+      "zh-en": 2.797131721219687,
+      "en-zh": 3.94358521979829
+    },
+    "seconds": 108.48
+  }
+]

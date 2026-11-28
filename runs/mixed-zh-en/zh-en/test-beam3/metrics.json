@@ -1,0 +1,69 @@
+{
+  "direction": "zh-en",
+  "data_dir": "data\\mixed-en-zh",
+  "dataset": "IWSLT2017+OpenSubtitles2016",
+  "config": "en-zh",
+  "revision": "mixed-v1",
+  "split": "test",
+  "split_sha256": "ec6fde2e942f6cc79bab7e7982b074ad17e15c51d7f763a880d5753c866674af",
+  "model_name": "Transformer (mixed)",
+  "model_id": "runs\\mixed-zh-en\\best.pt (79185c993ce9)",
+  "checkpoint_sha256": "79185c993ce9c0b344280cb7981caa52e0f7764924fc498c4caf6c5783ce798f",
+  "sentences": 10549,
+  "subset_seed": null,
+  "checkpoint_epoch": 10,
+  "beam_size": 3,
+  "device": "cuda",
+  "model": {
+    "BLEU": 12.701958531937292,
+    "chrF2": 35.591434274439884,
+    "EM": 1.6684045881126173
+  },
+  "copy_source": {
+    "BLEU": 0.0029204315365408346,
+    "chrF2": 0.5396575901553767,
+    "EM": 0.009479571523367144
+  },
+  "signature": {
+    "BLEU": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.5.1",
+    "chrF2": "nrefs:1|case:mixed|eff:yes|nc:6|nw:0|space:no|version:2.5.1"
+  },
+  "by_source_length": {
+    "1-20": {
+      "sentences": 5395,
+      "BLEU": 14.360278584908658,
+      "chrF2": 33.578417554937715,
+      "EM": 3.2437442075996294
+    },
+    "21-40": {
+      "sentences": 3254,
+      "BLEU": 13.248493889885058,
+      "chrF2": 36.27310708863046,
+      "EM": 0.03073140749846343
+    },
+    "41+": {
+      "sentences": 1900,
+      "BLEU": 11.361205832574292,
+      "chrF2": 36.259414035766824,
+      "EM": 0.0
+    }
+  },
+  "model_metadata": {
+    "inference": "Fresh CUDA beam-3 predictions on the complete mixed test split"
+  },
+  "by_corpus": {
+    "iwslt2017": {
+      "sentences": 8549,
+      "BLEU": 12.812399063688119,
+      "chrF2": 36.24825884402287,
+      "EM": 1.4738565914142006
+    },
+    "opensubtitles2016": {
+      "sentences": 2000,
+      "BLEU": 11.741969575022,
+      "chrF2": 28.44575284309727,
+      "EM": 2.5
+    }
+  },
+  "source_length_unit": "non-whitespace characters"
+}

@@ -1,0 +1,15 @@
+Dataset=IWSLT2017+OpenSubtitles2016 | Split=test | Sentences=10549 | Beam=3 | Sample seed=- | Split SHA-256=ec6fde2e942f6cc79bab7e7982b074ad17e15c51d7f763a880d5753c866674af
+Model                | Direction |  BLEU | chrF2 | EM (%) | Copy BLEU | Copy chrF2
+OPUS-MT (pretrained) | zh-en     | 21.27 | 45.39 |   3.10 |      0.00 |       0.54
+OPUS-MT (pretrained) | en-zh     | 21.79 | 19.83 |   0.68 |      0.09 |       0.95
+Transformer (mixed)  | zh-en     | 12.70 | 35.59 |   1.67 |      0.00 |       0.54
+Transformer (mixed)  | en-zh     | 16.48 | 16.08 |   0.33 |      0.09 |       0.95
+Transformer (TED)    | zh-en     | 12.45 | 35.54 |   1.35 |      0.00 |       0.54
+Transformer (TED)    | en-zh     | 16.14 | 15.77 |   0.45 |      0.09 |       0.95
+Weights by row (checkpoint digest or pinned model revision)
+  Helsinki-NLP/opus-mt-zh-en@cf109095479db38d6df799875e34039d4938aaa6
+  Helsinki-NLP/opus-mt-en-zh@408d9bc410a388e1d9aef112a2daba955b945255
+  runs\mixed-zh-en\best.pt (79185c993ce9)
+  runs\mixed-zh-en\best.pt (79185c993ce9)
+  runs\iwslt-zh-en\best.pt (2fd813b7dc60)
+  runs\iwslt-zh-en\best.pt (2fd813b7dc60)
