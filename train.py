@@ -18,14 +18,15 @@ from tqdm import tqdm
 
 from english_vocabulary import iter_parallel_pairs, pack_training_words
 from model import TransformerMT
-from project_paths import DATA_DIR, RUN_DIR, load_mixed_manifest
+from project_paths import DATA_DIR, RUN_COMPLETE, RUN_DIR, create_run_dir, load_mixed_manifest
 from tokenizer import DIRECTIONS, PAD, Tokenizer
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", default=str(DATA_DIR), help="Prepared mixed English/Chinese corpus")
-    parser.add_argument("--output-dir", default=str(RUN_DIR), help="Directory for checkpoints and training history")
+    parser.add_argument("--output-dir", default=str(RUN_DIR.parent),
+                        help="Parent directory for a new timestamped training run (default: runs/)")
     parser.add_argument("--train-limit", type=int, help="Random subset size; default: full split")
     parser.add_argument("--valid-limit", type=int, help="Random subset size; default: full split")
     parser.add_argument("--epochs", type=int, default=10)
@@ -151,10 +152,11 @@ def train(args):
     use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
     if use_bf16:
         torch.backends.mha.set_fastpath_enabled(False)
-    root, output = Path(args.data_dir), Path(args.output_dir)
+    root = Path(args.data_dir)
     print(f"Reading training and validation data from {root} (device={device}) ...", flush=True)
     manifest = load_mixed_manifest(root)
-    output.mkdir(parents=True, exist_ok=True)
+    output = create_run_dir(Path(args.output_dir))
+    print(f"Training output directory: {output}", flush=True)
     splits = manifest.get("splits", {})
     train_pairs = read_pairs(root / "train.jsonl", args.train_limit, args.seed, splits.get("train"))
     english_words_zlib = pack_training_words(train_pairs)
@@ -219,7 +221,8 @@ def train(args):
                 checkpoint = dict(model=model.state_dict(), model_config=config, epoch=epoch,
                                   valid_loss=valid_loss, tokenizer_bytes=tokenizer_bytes,
                                   english_training_words_zlib=english_words_zlib,
-                                  args=vars(args), train_size=len(train_pairs), valid_size=len(valid_pairs),
+                                  args={**vars(args), "output_dir": str(output)},
+                                  train_size=len(train_pairs), valid_size=len(valid_pairs),
                                   train_examples=len(train_set), valid_by_direction=valid_by_direction,
                                   directions=list(DIRECTIONS), corpus=corpus)
                 torch.save(checkpoint, stage / "best.pt")
@@ -232,6 +235,8 @@ def train(args):
             print(f"epoch {epoch:02d}  train NLL {train_loss:.4f}  valid mean {valid_loss:.4f} "
                   f"(en-zh {valid_by_direction['en-zh']:.4f}, zh-en {valid_by_direction['zh-en']:.4f})  "
                   f"{record['seconds']} s", flush=True)
+    # Automatic checkpoint selection can now use this run and its final history.
+    (output / RUN_COMPLETE).touch()
     print(f"Best validation NLL {best_loss:.4f}, checkpoint {output / 'best.pt'}", flush=True)
 
 

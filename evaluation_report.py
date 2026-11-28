@@ -6,19 +6,21 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile, gettempdir
 
+from project_paths import run_base_name
+
 
 COLUMNS = ("Model", "Direction", "BLEU", "chrF2", "EM (%)", "Copy BLEU", "Copy chrF2")
 WEIGHTS = "Weights by row (checkpoint digest or pinned model revision)"
 CHECKPOINT_NAMES = {
     "mixed-zh-en": "Transformer (mixed)",
-    "iwslt-zh-en": "Transformer (TED)",
 }
 
 
 def checkpoint_name(checkpoint):
     path = Path(str(checkpoint).replace("\\", "/"))
     if path.name == "best.pt":
-        return CHECKPOINT_NAMES.get(path.parent.name, path.parent.name or path.stem)
+        base = run_base_name(path.parent.name)
+        return CHECKPOINT_NAMES.get(base, base or path.stem)
     return path.stem
 
 

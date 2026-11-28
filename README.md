@@ -12,7 +12,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-打开 [http://127.0.0.1:5489](http://127.0.0.1:5489)。网页启动时加载 [runs/mixed-zh-en/best.pt](runs/mixed-zh-en/best.pt)，文本和文档都使用这个权重。可用 `--device cpu` 指定 CPU，或用 `--checkpoint 路径` 加载新训练的模型。
+打开 [http://127.0.0.1:5489](http://127.0.0.1:5489)。网页启动时从 `runs/` 下已完成的训练中，按目录时间戳选择最新一份权重。首次使用默认目录的训练完成之前，使用项目附带的 [runs/mixed-zh-en/best.pt](runs/mixed-zh-en/best.pt)。文本和文档共用启动时加载的模型。新模型训练完成后，重启网页服务即可加载。可用 `--device cpu` 指定 CPU。
 
 - **文本翻译**支持中英双向切换，最多输入 20,000 个字符。英译中会在译文旁提示疑似错拼或训练集中未收录的英文词。对于有多个纠正候选的词，可在网页中选择后重新翻译。
 - **文档翻译**支持 PDF、DOCX 和 DOC，单份最多 20 MiB、50 万字符，PDF 最多 200 页。PDF 可对扫描文字执行本地 OCR，译文重新排版为可搜索的 PDF。DOCX 沿用原文档结构，翻译段落、表格和页眉页脚等文字。旧版 DOC 导出为 DOCX。
@@ -50,28 +50,29 @@ python prepare_data.py --iwslt-archive "path/to/en-zh.zip" --opensubtitles-archi
 python train.py --epochs 10 --batch-size 128
 ```
 
-训练会读取混合训练集，在终端显示批次、损失、学习率和双向验证进度。若显存不足，可调低 `--batch-size`。每轮按两个方向的平均验证损失选出最佳权重，写入 **`runs/mixed-zh-en/best.pt`**；每轮损失记录在 [history.json](runs/mixed-zh-en/history.json)。重训时如要保留当前权重，请使用独立输出目录，例如 `--output-dir runs/mixed-v2`。要测试或启用这份新权重，在对应命令后加 `--checkpoint runs/mixed-v2/best.pt`。
+每次训练按本机开始训练的时间新建目录，默认格式为 **`runs/mixed-zh-en-YYYYMMDD-HHMMSS/`**。例如，11 月 29 日上午 9 点 05 分 03 秒启动的一次训练可保存到 `runs/mixed-zh-en-20261129-090503/`。同一秒内再次启动会在目录名末尾追加 `-2`、`-3` 等序号。每次训练单独保存双向平均验证损失最低的权重 `best.pt`、分词器 `tokenizer.model` 和每轮损失记录 `history.json`。
+
+终端会显示实际保存路径、训练批次、损失、学习率和双向验证进度。若显存不足，可调低 `--batch-size`。使用 `--output-dir` 可以指定父目录，例如 `--output-dir runs/experiments` 会将权重保存到 `runs/experiments/mixed-zh-en-YYYYMMDD-HHMMSS/best.pt`。要在评估、命令行翻译或网页中加载自定义位置或较早一次训练的模型，请把终端打印的 `best.pt` 路径传给 `--checkpoint`。
 
 ## 在同一混合测试集上比较模型
 
-直接运行以下命令可测试当前混合语料 Transformer 的两个方向。默认使用完整测试集，以下示例统一束宽为 3。
+直接运行以下命令可测试当前混合语料 Transformer 的两个方向。`evaluate.py` 和 `translate.py` 与网页采用同一默认选模规则。以下命令均使用完整测试集和束宽 3。
 
 ```shell
 python evaluate.py --direction zh-en --beam-size 3
 python evaluate.py --direction en-zh --beam-size 3
 ```
 
-要复现三套系统的对比，可在 PowerShell 中运行以下循环。TED 基线使用历史训练好的权重，也读取当前的混合测试集。OPUS-MT 直接使用发布的方向专用权重，第一次需下载，缓存后可加 `--offline`。
+要比较混合语料 Transformer 和预训练 OPUS-MT，可在 PowerShell 中运行以下循环。OPUS-MT 直接使用发布的方向专用权重，第一次需下载，缓存后可加 `--offline`。
 
 ```powershell
 foreach ($direction in @("zh-en", "en-zh")) {
     python evaluate.py --direction $direction --beam-size 3
-    python evaluate.py --checkpoint runs/iwslt-zh-en/best.pt --direction $direction --beam-size 3
     python evaluate_pretrained.py --direction $direction --beam-size 3 --batch-size 64
 }
 ```
 
-结果按“模型、方向、BLEU、chrF2、EM（%）、复制原文基线得分”的顺序写入**当前工作目录**的 [evaluation_results.txt](evaluation_results.txt)。每个模型的 `predictions.jsonl` 保存行号、原文、参考译文和系统译文，`metrics.json` 保存完整精度的指标及按语料来源、句子长度分组的结果。可用 `--limit 100` 抽样检查流程，抽样与完整测试结果单独保存。[混合模型中译英结果](runs/mixed-zh-en/zh-en/test-beam3) · [OPUS-MT 英译中结果](runs/opus-mt/eval-mixed/en-zh/test-beam3)
+结果按“模型、方向、BLEU、chrF2、EM（%）、复制原文基线得分”的顺序写入**当前工作目录**的 [evaluation_results.txt](evaluation_results.txt)。不同训练目录的权重分别记入汇总表。每个模型的 `predictions.jsonl` 保存行号、原文、参考译文和系统译文，`metrics.json` 保存完整精度的指标及按语料来源、句子长度分组的结果。可用 `--limit 100` 抽样检查流程，抽样与完整测试结果单独保存。[已有混合模型中译英结果](runs/mixed-zh-en/zh-en/test-beam3) · [已有 OPUS-MT 英译中结果](runs/opus-mt/eval-mixed/en-zh/test-beam3)
 
 - **BLEU** 衡量译文与参考译文的词串匹配，**chrF2** 衡量字符片段匹配，两者均越高越好。英译中 BLEU 使用 `zh` 分词，中译英使用 `13a`，适合在同一方向内比较模型。
 - **EM** 表示整句译文与唯一参考译文逐字完全一致的比例。措辞不同的合理翻译也会被计为不匹配。**Copy BLEU / Copy chrF2** 是直接复制原文得到的对照分数。
@@ -81,12 +82,9 @@ foreach ($direction in @("zh-en", "en-zh")) {
 | 模型 | 实验设置 | 原论文 |
 | --- | --- | --- |
 | Transformer（混合） | 两层编码器和两层解码器，双向共享词表与权重，使用混合训练集训练 10 轮 | Vaswani 等，2017，*Attention Is All You Need*。[本地 PDF](papers/Attention-Is-All-You-Need-2017.pdf) · [论文原文](https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf) |
-| Transformer（历史 TED 基线） | 与混合模型网络配置相同，历史权重使用 231,266 对 TED 句子训练 8 轮。保留用于比较训练语料的影响 | 同上 |
 | Helsinki-NLP OPUS-MT | 中译英使用 `Helsinki-NLP/opus-mt-zh-en`，英译中使用 `Helsinki-NLP/opus-mt-en-zh` 并指定简体普通话 `>>cmn_Hans<<` | Tiedemann 与 Thottingal，2020，*OPUS-MT – Building open translation services for the World*。[本地 PDF](papers/OPUS-MT-2020.pdf) · [论文原文](https://aclanthology.org/2020.eamt-1.61.pdf) |
 
-表中的历史 TED 基线复用了该权重已生成的译文，按混合测试集的行号、原文和参考译文核对后，对全部 10,549 句重新评分。上面的评估命令可直接用保留的权重重新生成译文。[TED 基线逐句结果](runs/iwslt-zh-en/eval-mixed)
-
-已有测试中，OPUS-MT 相对于混合语料 Transformer，中译英 BLEU 高 **8.57** 分，英译中高 **5.31** 分。后者相对于历史 TED 基线的提升主要出现在字幕子集，两个方向分别提高 **2.83** 和 **3.07** 分。混合测试集中约 81% 的句子来自 TED。两套自训模型的训练句数与训练轮数不同，OPUS-MT 的预训练语料与字幕测试样本也可能有重合。[完整结果表](evaluation_results.txt) · [中译英模型卡](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) · [英译中模型卡](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh)
+已有测试中，OPUS-MT 相对于混合语料 Transformer，中译英 BLEU 高 **8.57** 分，英译中高 **5.31** 分。混合测试集中约 81% 的句子来自 TED，OPUS-MT 的预训练语料与字幕测试样本可能有重合。[完整结果表](evaluation_results.txt) · [中译英模型卡](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) · [英译中模型卡](https://huggingface.co/Helsinki-NLP/opus-mt-en-zh)
 
 | 模型 | 方向 | TED 子集 BLEU | 字幕子集 BLEU | 数字保留率（完整测试集） |
 | --- | --- | ---: | ---: | ---: |
@@ -94,10 +92,8 @@ foreach ($direction in @("zh-en", "en-zh")) {
 | OPUS-MT | 英译中 | 21.73 | 22.16 | 92.15% |
 | Transformer（混合） | 中译英 | 12.81 | 11.74 | 81.95% |
 | Transformer（混合） | 英译中 | 16.56 | 15.04 | 79.91% |
-| Transformer（历史 TED 基线） | 中译英 | 12.80 | 8.91 | 83.83% |
-| Transformer（历史 TED 基线） | 英译中 | 16.39 | 11.97 | 82.26% |
 
-混合测试第 3 句中的“棉花糖”被两个项目模型译成 `cotton`，OPUS-MT 译成 `marshmallows`。第 2017 句提到 9 个国家和 17 个博物馆，混合模型保留了两项信息，OPUS-MT 漏译了这部分。要统计各模型保留原文和参考译文共有的阿拉伯数字的比例，可运行下面的命令。此统计会把 `12` 译成 `twelve` 计为未保留。[混合模型逐句译文](runs/mixed-zh-en/zh-en/test-beam3/predictions.jsonl) · [OPUS-MT 逐句译文](runs/opus-mt/eval-mixed/zh-en/test-beam3/predictions.jsonl)
+混合语料 Transformer 将混合测试第 3 句中的“棉花糖”译成 `cotton`，OPUS-MT 译成 `marshmallows`。第 2017 句提到 9 个国家和 17 个博物馆，混合模型保留了两项信息，OPUS-MT 漏译了这部分。要统计各模型保留原文和参考译文共有的阿拉伯数字的比例，可运行下面的命令。此统计会把 `12` 译成 `twelve` 计为未保留。[混合模型逐句译文](runs/mixed-zh-en/zh-en/test-beam3/predictions.jsonl) · [OPUS-MT 逐句译文](runs/opus-mt/eval-mixed/zh-en/test-beam3/predictions.jsonl)
 
 ```shell
 python analyze_numbers.py runs/mixed-zh-en/zh-en/test-beam3/predictions.jsonl runs/opus-mt/eval-mixed/zh-en/test-beam3/predictions.jsonl

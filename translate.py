@@ -11,7 +11,7 @@ from torch.nn.utils.rnn import pad_sequence
 
 from english_vocabulary import load_training_words
 from model import TransformerMT
-from project_paths import DEFAULT_CHECKPOINT
+from project_paths import default_checkpoint
 from tokenizer import DIRECTIONS, PAD, Tokenizer
 
 
@@ -36,7 +36,7 @@ class Translator:
         self._training_words = None
         if set(state.get("directions", ())) != set(DIRECTIONS):
             raise ValueError(f"{checkpoint} is not a bidirectional Chinese-English checkpoint. "
-                             f"Use {DEFAULT_CHECKPOINT} or the best.pt produced by train.py.")
+                             "Use a best.pt produced by train.py.")
         self.tokenizer = Tokenizer(state["tokenizer_bytes"])
         self.model = TransformerMT(**state["model_config"])
         self.model.load_state_dict(state["model"])
@@ -76,7 +76,8 @@ class Translator:
 
 
 def add_inference_options(parser):
-    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument("--checkpoint", type=Path, default=default_checkpoint(),
+                        help="Model weights (default: latest mixed model)")
     parser.add_argument("--direction", choices=DIRECTIONS, default="zh-en",
                         help="zh-en for Chinese to English (default), en-zh for English to Chinese")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")

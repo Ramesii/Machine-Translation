@@ -14,7 +14,7 @@ from waitress import serve
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from document_translation import MAX_BYTES, translate_document
-from project_paths import DEFAULT_CHECKPOINT, PROJECT_ROOT
+from project_paths import PROJECT_ROOT, default_checkpoint
 from tokenizer import DIRECTIONS
 from translate import Translator
 from web_translation import translate_blocks
@@ -50,10 +50,10 @@ def document_with_warnings(app, document, suffix, download_name, warnings, vocab
     return app.response_class(parts, content_type=f"multipart/form-data; boundary={boundary}")
 
 
-def create_app(checkpoint=DEFAULT_CHECKPOINT, device="auto"):
+def create_app(checkpoint=None, device="auto"):
     app = Flask(__name__, static_folder=str(PROJECT_ROOT / "web"), static_url_path="/assets")
     app.config["MAX_CONTENT_LENGTH"] = MAX_BYTES + 64 * 1024  # multipart headers
-    translator = Translator(Path(checkpoint), device)
+    translator = Translator(default_checkpoint() if checkpoint is None else Path(checkpoint), device)
     model_lock = Lock()
     document_lock = Lock()  # PyMuPDF documents must not be processed concurrently in threads.
 
@@ -158,7 +158,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=5489)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
-    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument("--checkpoint", type=Path, help="Model weights (default: latest mixed model)")
     args = parser.parse_args()
     torch.set_num_threads(4)
     logging.basicConfig(level=logging.INFO)
