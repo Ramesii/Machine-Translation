@@ -140,22 +140,88 @@ class TestModelAndTraining(unittest.TestCase):
 
 class TestPdfHelpers(unittest.TestCase):
     def test_clean_pdf_text_and_merging(self):
-        from unittest.mock import MagicMock, patch
+        from document_translation import (
+            PdfBlock,
+            _is_code_block,
+            _is_equation_block,
+            _merge_academic_paragraphs,
+            _merge_cross_page_paragraphs,
+            clean_pdf_text,
+        )
 
-        try:
-            from document_translation import PdfBlock, _is_equation_block, _merge_academic_paragraphs, clean_pdf_text
-        except ImportError:
-            with patch.dict(sys.modules, {"pymupdf": MagicMock(), "lxml": MagicMock(), "lxml.etree": MagicMock()}):
-                from document_translation import PdfBlock, _is_equation_block, _merge_academic_paragraphs, clean_pdf_text
         self.assertEqual(clean_pdf_text("trans-\nformer and efﬁcient ﬂow"), "transformer and efficient flow")
         self.assertTrue(_is_equation_block("Attention(Q, K, V) = softmax(QK^T / √d_k)V (1)"))
+        self.assertTrue(_is_equation_block("x + y", math_font_ratio=0.8))
         self.assertFalse(_is_equation_block("This paper introduces a novel attention mechanism for translation."))
+        self.assertTrue(_is_code_block("for i in range(n): pass", mono_font_ratio=0.9))
+
         merged = _merge_academic_paragraphs([
             PdfBlock("We introduce a new architecture that", role="body", font_size=10.0),
             PdfBlock("replaces recurrence with self-attention.", role="body", font_size=10.0),
         ])
         self.assertEqual(len(merged), 1)
         self.assertEqual(merged[0].text, "We introduce a new architecture that replaces recurrence with self-attention.")
+
+        cross = _merge_cross_page_paragraphs([
+            [PdfBlock("This method achieves strong", role="body", font_size=10.0)],
+            [PdfBlock("generalization across benchmarks.", role="body", font_size=10.0)],
+        ])
+        self.assertEqual(cross[0][0].text, "This method achieves strong generalization across benchmarks.")
+        self.assertEqual(cross[1], [])
+
+    def test_real_academic_pdf_pipeline_and_side_by_side_export(self):
+        import pymupdf
+        from document_translation import _extract_pages, translate_document
+
+        # Build a synthetic 2-page academic paper PDF in memory.
+        with pymupdf.open() as doc:
+            p1 = doc.new_page(width=595, height=842)
+            p1.insert_text((50, 30), "Preprint. Under review.", fontsize=8)
+            p1.insert_text((50, 90), "Attention Is All You Need", fontsize=18)
+            p1.insert_text((50, 120), "Alice Smith, Shanghai Jiao Tong University, alice@sjtu.edu.cn", fontsize=10)
+            p1.insert_text((50, 160), "Abstract", fontsize=13)
+            p1.insert_text((50, 190), "We propose a novel trans-\nformer model that achieves", fontsize=10)
+            p1.insert_text((50, 260), "Figure 1: Overview of the architecture.", fontsize=9.5)
+            p1.insert_text((50, 310), "def attention(q, k, v): return softmax(q @ k.T) @ v", fontsize=9, fontname="cour")
+            p1.insert_text((290, 820), "1", fontsize=9)
+
+            p2 = doc.new_page(width=595, height=842)
+            p2.insert_text((50, 30), "Preprint. Under review.", fontsize=8)
+            p2.insert_text((50, 90), "strong performance on machine translation benchmarks.", fontsize=10)
+            p2.insert_text((50, 150), "References", fontsize=13)
+            p2.insert_text((50, 180), "[1] Ashish Vaswani et al. Attention Is All You Need. NeurIPS 2017.", fontsize=9)
+            p2.insert_text((290, 820), "2", fontsize=9)
+            pdf_bytes = doc.tobytes()
+
+        pages = _extract_pages(pdf_bytes, academic_mode=True)
+        roles = [(b.role, b.translate, b.text) for page in pages for b in page]
+        # Repeated header and page numbers filtered out.
+        self.assertFalse(any("Preprint. Under review." in t for _, _, t in roles))
+        self.assertFalse(any(t in ("1", "2") for _, _, t in roles))
+        # Author, code, and references preserved untranslated.
+        self.assertTrue(any(r == "author" and not tr for r, tr, _ in roles))
+        self.assertTrue(any(r == "code" and not tr for r, tr, _ in roles))
+        self.assertTrue(any(r == "reference" and not tr for r, tr, _ in roles))
+        # Cross-page merge and de-hyphenation succeeded.
+        self.assertTrue(any("transformer model that achieves strong performance" in t for _, _, t in roles))
+
+        # Test side_by_side and bilingual PDF export.
+        dummy_translate = lambda blocks: [f"[译文] {b}" for b in blocks]
+        sbs_bytes, suffix = translate_document(
+            pdf_bytes, ".pdf", dummy_translate, academic_mode=True, output_mode="side_by_side"
+        )
+        self.assertEqual(suffix, ".pdf")
+        with pymupdf.open(stream=sbs_bytes, filetype="pdf") as out:
+            self.assertGreaterEqual(out.page_count, 2)
+            self.assertAlmostEqual(out[0].rect.width, 595 * 2, delta=1.0)
+            self.assertIn("[译文]", out[0].get_text())
+
+        bi_bytes, _ = translate_document(
+            pdf_bytes, ".pdf", dummy_translate, academic_mode=True, output_mode="bilingual"
+        )
+        with pymupdf.open(stream=bi_bytes, filetype="pdf") as out:
+            self.assertGreaterEqual(out.page_count, 2)
+            self.assertIn("[译文]", out[0].get_text())
 
 
 if __name__ == "__main__":

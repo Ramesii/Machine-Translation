@@ -24,7 +24,7 @@ from web_translation import translate_blocks
 
 TEXT_LIMIT = 20_000
 ENGINES = ("transformer", "opus-mt")
-OUTPUT_MODES = ("translated", "bilingual")
+OUTPUT_MODES = ("translated", "bilingual", "side_by_side")
 MIME_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -172,7 +172,7 @@ def create_app(checkpoint=None, device="auto", opus_offline=False):
         use_builtin_glossary = checked_bool_form(request.form.get("use_builtin_glossary"), "use_builtin_glossary", True)
         output_mode = request.form.get("output_mode", "translated")
         if output_mode not in OUTPUT_MODES:
-            abort(400, description="output_mode 需要为 translated 或 bilingual。")
+            abort(400, description="output_mode 需要为 translated、bilingual 或 side_by_side。")
         custom_glossary = request.form.get("custom_glossary", "")
         if len(custom_glossary) > 10_000:
             abort(400, description="自定义术语表过长，请控制在 10,000 字符以内。")
@@ -210,7 +210,12 @@ def create_app(checkpoint=None, device="auto", opus_offline=False):
         except ValueError as exc:
             abort(422, description=str(exc))
         stem = "".join(c for c in filename.stem if c.isprintable())[:120] or "translation"
-        mode_tag = "_bilingual" if (extension == ".pdf" and output_mode == "bilingual") else ""
+        mode_tag = ""
+        if extension == ".pdf":
+            if output_mode == "bilingual":
+                mode_tag = "_bilingual"
+            elif output_mode == "side_by_side":
+                mode_tag = "_sidebyside"
         download_name = f"{stem}_{direction.split('-')[1]}{mode_tag}{suffix}"
         if not wants_multipart:
             response = send_file(BytesIO(result), mimetype=MIME_TYPES[suffix], as_attachment=True,
