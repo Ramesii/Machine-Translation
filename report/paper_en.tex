@@ -1,0 +1,447 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+
+\usepackage[top=2.1cm, bottom=2.2cm, left=1.8cm, right=1.8cm, columnsep=0.65cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{xeCJK}
+
+% Clean academic typography: serif English body + Noto Serif CJK for Chinese examples
+\setmainfont{DejaVu Serif}[Scale=0.92]
+\setsansfont{DejaVu Sans}[Scale=0.90]
+\setmonofont{DejaVu Sans Mono}[Scale=0.84]
+\setCJKmainfont{Noto Serif CJK SC}[Scale=0.92]
+
+\definecolor{PrimaryTeal}{HTML}{0F766E}
+\definecolor{DarkTeal}{HTML}{115E59}
+\definecolor{MutedGray}{HTML}{475569}
+\definecolor{CodeBg}{HTML}{F8FAFC}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=DarkTeal,
+  urlcolor=PrimaryTeal,
+  citecolor=PrimaryTeal,
+  pdftitle={Towards Reliable Academic Paper Translation: Bidirectional NMT with Structure-Aware PDF Parsing, Terminology Protection, and Dual-Engine Rendering},
+  pdfauthor={Machine-Translation Project}
+}
+
+\pagestyle{fancy}
+\setlength{\headheight}{14pt}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{MutedGray} Bilingual NMT \& Structure-Aware Academic Paper Translation}
+\fancyhead[R]{\footnotesize\color{MutedGray} Technical Report}
+\fancyfoot[C]{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small,labelfont={bf,color=DarkTeal},skip=5pt}
+\setlist[itemize]{itemsep=1.5pt,topsep=3pt,leftmargin=1.3em}
+\setlist[enumerate]{itemsep=1.5pt,topsep=3pt,leftmargin=1.4em}
+
+\title{\vspace{-0.9cm}\textbf{\Large Towards Reliable Academic Paper Translation: Bidirectional Neural Machine Translation with Structure-Aware PDF Parsing, Terminology Protection, and Dual-Engine Rendering}}
+\author{\normalsize Machine-Translation Project Team\\[2pt]\small\texttt{https://github.com/sjtuzyy/Machine-Translation}}
+\date{\normalsize \today}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent
+Translating scientific papers between English and Chinese requires both strong sequence-to-sequence translation capability and robust document-level engineering. In this report, we present the complete design, empirical evaluation, and academic-domain optimization of our bilingual Neural Machine Translation (NMT) system, \texttt{Machine-Translation}. First, we construct a strictly deduplicated mixed parallel corpus combining \textbf{IWSLT 2017} TED talks and \textbf{OpenSubtitles2016} movie subtitles (347,342 training, 2,868 validation, and 10,549 test sentence pairs) and train a compact 3.22M-parameter bidirectional Transformer from scratch using a shared 8,000-piece byte-fallback SentencePiece vocabulary with target-language control tags. We benchmark this model against zero-shot pretrained \textbf{Helsinki-NLP OPUS-MT} models under identical beam-3 decoding across BLEU, chrF2, Exact Match (EM), corpus domains, source-length buckets, and Arabic numeral retention, observing consistent pretrained advantages of $+8.57$ BLEU on \texttt{zh}$\to$\texttt{en} and $+5.31$ BLEU on \texttt{en}$\to$\texttt{zh}, with the performance gap widening sharply on long sentences ($+5.93$ and $+9.10$ BLEU in the longest buckets). Second, to resolve the severe degradation observed when translating academic PDFs, we introduce an end-to-end document translation pipeline featuring: (i) ligature normalization and cross-line de-hyphenation; (ii) font-metadata-guided classification into a 9-role block taxonomy (preserving authors, equations, monospace code, tables via \texttt{find\_tables()}, and References); (iii) float-aware cross-page paragraph merging; (iv) academic abbreviation segmentation, sentinel-based span protection with fault-tolerant citation recovery, and a 110+ term AI/CS bilingual glossary with custom overrides; (v) dual-engine web switching between our self-trained Transformer and lazy-loaded OPUS-MT with expanded 256/384-token budgets; and (vi) a layout-preserving \textbf{side-by-side PDF renderer} that retains 100\% of original vector figures, tables, and equations alongside Chinese translations. All 11 automated unit and real-PDF integration tests pass cleanly.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Neural Machine Translation (NMT) powered by the Transformer architecture~\cite{vaswani2017attention} has become the standard paradigm for cross-lingual communication. However, deploying a bilingual English--Chinese NMT system for \emph{academic paper translation} exposes two distinct failure modes that are rarely addressed simultaneously in course-scale or standalone NMT implementations:
+
+\begin{enumerate}
+  \item \textbf{Capacity and Domain Mismatch:} Compact Transformers trained from scratch on conversational and spoken corpora (such as TED talks and film subtitles) are ideal for studying attention mechanics, shared subword modeling, and beam search, yet they suffer from out-of-vocabulary (OOV) technical terminology, lexical repetition loops, and premature end-of-sequence (\texttt{EOS}) truncation when confronted with dense 30--50 word scientific sentences containing inline citations and mathematical notation.
+  \item \textbf{Pre-Translation Structural Corruption in PDFs:} Naive PDF extraction destroys academic prose before it ever reaches the NMT model. Soft hyphens and cross-line hyphenated words (\texttt{trans-\textbackslash nformer} $\to$ \texttt{trans- former}), typographic ligatures (\texttt{ﬁ/ﬂ}), two-column and cross-page sentence splits, repeated running headers, arXiv margin stamps, verbatim translation of \texttt{References} and author affiliations, fragmented numeric table cells, and spurious OCR over figure axis ticks all compound into unreadable output. Moreover, linear text-only PDF reflow discards every figure, diagram, and table in the paper.
+\end{enumerate}
+
+To bridge both gaps without introducing heavyweight external layout-detection models, this work integrates principled NMT modeling, rigorous multi-dimensional benchmarking, and pure-PyMuPDF academic document engineering into a cohesive local workspace. Our main contributions are fourfold:
+
+\begin{itemize}
+  \item \textbf{Reproducible Bilingual NMT Benchmark:} We build a leakage-free mixed corpus (\texttt{IWSLT 2017} + \texttt{OpenSubtitles2016}), train a self-contained 3.22M-parameter bidirectional Transformer, and conduct a comprehensive comparison against SHA-256-pinned \texttt{OPUS-MT} models across overall quality, corpus domain, sentence length, and numeral retention.
+  \item \textbf{Decoding and Domain-Adaptation Extensions:} We augment \texttt{TransformerMT} with length-normalized beam search, admissible early stopping, and optional repetition penalty ($\gamma \ge 1.0$), and extend \texttt{train.py} with label smoothing, checkpoint initialization (\texttt{--init-from}), and upsampled external parallel corpora (\texttt{--extra-data}).
+  \item \textbf{Structure-Aware Academic PDF Parsing \& Rendering:} We design a font- and layout-aware PDF parser with a 9-role block taxonomy, \texttt{find\_tables()} protection, float-aware cross-page paragraph merging, and a double-width \textbf{side-by-side PDF renderer} that preserves original paper pages at full vector fidelity alongside translated prose.
+  \item \textbf{Academic Guard \& Dual-Engine Web Studio:} We implement academic abbreviation segmentation, numeric-sentinel span protection with dropped-citation recovery, a built-in 110+ term AI/CS glossary with custom overrides, and seamless browser-level switching between the self-trained Transformer and lazy-loaded OPUS-MT.
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{End-to-end architecture of our bilingual NMT and academic document translation system. Uploaded PDFs pass through structure-aware parsing (Stage 1), academic abbreviation segmentation and sentinel/glossary protection (Stage 2), user-selectable dual-engine inference (Stage 3a/3b), and fault-tolerant restoration with layout-preserving side-by-side or bilingual PDF rendering (Stage 4).}
+  \label{fig:arch}
+\end{figure*}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Neural Machine Translation and Shared Multilingual Models.}
+The Transformer encoder-decoder~\cite{vaswani2017attention} replaced recurrent sequence models with parallelizable multi-head self-attention and cross-attention, achieving substantial gains in both speed and translation quality. Target-language control tokens prepended to the source sequence~\cite{johnson2017google} allow a single shared-parameter network to translate bidirectionally without architectural modifications. Subword tokenization via SentencePiece~\cite{kudo2018sentencepiece} with byte fallback eliminates hard unknown-token failures across mixed Latin and CJK scripts. At larger scale, \texttt{OPUS-MT}~\cite{tiedemann2020opus} provides strong open-source Marian-based pretrained checkpoints trained on OPUS web and subtitle corpora, serving as both a rigorous reference baseline and a practical production engine.
+
+\paragraph{Evaluation of Machine Translation.}
+Standardized corpus-level evaluation using \texttt{sacreBLEU}~\cite{post2018sacrebleu} ensures reproducible tokenization (\texttt{13a} for English, \texttt{zh} for Chinese) and combines word-level precision (BLEU) with character $n$-gram F-score (chrF2~\cite{popovic2015chrf}), which is particularly sensitive to morphological and character-level fidelity. Complementing aggregate scores with length-bucket stratification and numeral retention exposes failure modes (e.g., long-sentence truncation and numeric hallucination) that scalar BLEU alone conceals.
+
+\paragraph{Academic Document Translation.}
+Translating scientific PDFs requires preserving non-prose elements such as mathematical formulas, citations, code listings, tables, and visual figures. While heavy vision-based layout engines (e.g., DocLayout-YOLO or MinerU) rely on dedicated GPU detection networks, lightweight PDF engines such as PyMuPDF expose rich vector primitives—including per-span font names, text directions, built-in table finders, and vector page embedding—enabling fast, offline, CPU-friendly academic layout preservation.
+
+\section{Mixed Corpus and Shared Tokenization}
+\label{sec:data}
+
+To cover both structured presentations and everyday dialogue, \texttt{prepare\_data.py} merges two public English--Chinese parallel corpora into \texttt{data/mixed-en-zh}:
+
+\begin{itemize}
+  \item \textbf{IWSLT 2017 (TED Talks)}~\cite{cettolo2017iwslt}: Formal spoken lectures spanning technology, science, and design; evaluation uses the official \texttt{tst2010}--\texttt{tst2015} test talks.
+  \item \textbf{OpenSubtitles2016}~\cite{lison2016opensubtitles}: Conversational film subtitles normalized to Simplified Chinese via \texttt{OpenCC}, partitioned strictly by movie identity to prevent same-film leakage across splits.
+\end{itemize}
+
+During merging, any training pair whose English or Chinese side overlaps with the validation or test splits is removed, followed by exact pair deduplication. Split sizes and SHA-256 digests are recorded in \texttt{manifest.json} for offline verification. Table~\ref{tab:dataset} summarizes the resulting dataset. Because each parallel pair generates both an \texttt{en}$\to$\texttt{zh} and a \texttt{zh}$\to$\texttt{en} training example, the bidirectional model trains on \textbf{694,684} directional examples per epoch.
+
+\begin{table}[t]
+  \centering
+  \caption{Statistics of the deduplicated \texttt{mixed-v1} English--Chinese parallel corpus.}
+  \label{tab:dataset}
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{Split} & \textbf{IWSLT 2017} & \textbf{OpenSubtitles2016} & \textbf{Total Pairs} \\
+    \midrule
+    Train & 228,918 & 118,424 & \textbf{347,342} \\
+    Valid & 868     & 2,000   & \textbf{2,868}   \\
+    Test  & 8,549   & 2,000   & \textbf{10,549}  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+We train a shared SentencePiece BPE tokenizer (\texttt{tokenizer.py}) with vocabulary size $V = 8{,}000$ and byte fallback enabled across all bilingual training sentences. Six special token IDs are reserved: \texttt{PAD=0}, \texttt{BOS=1}, \texttt{EOS=2}, \texttt{UNK=3}, \texttt{<2en>=4}, and \texttt{<2zh>=5}. Each source sequence $\mathbf{x}$ targeting language $\ell \in \{\text{en}, \text{zh}\}$ is encoded as:
+\begin{equation}
+  \tilde{\mathbf{x}} = \big[\texttt{BOS},\; \texttt{<2}\ell\texttt{>},\; x_1, \dots, x_m,\; \texttt{EOS}\big],
+\end{equation}
+allowing bidirectional conditioning with zero extra parameters.
+
+\section{Translation Models and Decoding}
+\label{sec:models}
+
+\subsection{Compact Bidirectional Transformer}
+
+Our self-trained model \texttt{TransformerMT} (\texttt{model.py}) implements a batch-first encoder-decoder Transformer with sinusoidal positional encodings:
+\begin{align}
+  \mathrm{PE}_{(pos, 2i)}   &= \sin\!\left(\frac{pos}{10000^{2i/d_{\text{model}}}}\right), \\
+  \mathrm{PE}_{(pos, 2i+1)} &= \cos\!\left(\frac{pos}{10000^{2i/d_{\text{model}}}}\right).
+\end{align}
+Each encoder and decoder block employs multi-head attention:
+\begin{equation}
+  \mathrm{Attn}(Q, K, V) = \mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right)V,
+\end{equation}
+where $M$ enforces causal masking in decoder self-attention and key-padding masks across variable-length batches. Token embeddings are scaled by $\sqrt{d_{\text{model}}}$ and tied with the output projection matrix ($\mathbf{W}_{\text{out}} = \mathbf{E}^\top$), yielding \textbf{3,218,432} total parameters. Table~\ref{tab:arch_comp} contrasts our compact model with the pretrained OPUS-MT models.
+
+\begin{table}[t]
+  \centering
+  \caption{Architectural comparison between our self-trained Transformer and pretrained OPUS-MT engines.}
+  \label{tab:arch_comp}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Property} & \textbf{TransformerMT} & \textbf{OPUS-MT} \\
+    \midrule
+    Directionality & Single Bidirectional & Direction-Specific \\
+    Enc / Dec Layers & 2 / 2 & 6 / 6 (Marian) \\
+    $d_{\text{model}}$ / $d_{\text{ff}}$ / Heads & 192 / 512 / 4 & 512 / 2048 / 8 \\
+    Vocabulary Size & 8,000 (shared) & $\sim$65,000 (per dir.) \\
+    Parameters & 3.22M & $\sim$77M each \\
+    Max Len (Eval / Web) & 96 / 96 & 96 / 256--384 \\
+    Training Corpus & Mixed 347k pairs & OPUS multi-domain \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Training Objective and Domain Adaptation}
+
+During training (\texttt{train.py}), we minimize token-averaged cross-entropy over target tokens $y_1, \dots, y_T$ (ignoring \texttt{PAD}) with optional label smoothing $\varepsilon \in [0, 0.5)$:
+\begin{equation}
+  \mathcal{L}(\theta) = -\frac{1}{T} \sum_{t=1}^{T} \sum_{v=1}^{V} q_\varepsilon(v \mid y_t) \log P_\theta(v \mid y_{<t}, \tilde{\mathbf{x}}),
+\end{equation}
+where $q_\varepsilon(v \mid y_t) = (1 - \varepsilon)\mathbb{I}[v = y_t] + \frac{\varepsilon}{V}$. We optimize with AdamW ($\beta_1=0.9, \beta_2=0.98$, peak $\text{lr}=1.2\times 10^{-3}$, gradient clip $1.0$), \texttt{bfloat16} autocast on CUDA, and a linear warmup + cosine decay schedule decaying to $0.1\times$ peak LR. Length-bucketed dynamic batching ($B=128$, pool size $32B$) minimizes padding overhead. Model selection tracks the unweighted mean validation NLL across both directions:
+\begin{equation}
+  \mathcal{L}_{\text{val}} = \tfrac{1}{2}\big(\mathcal{L}_{\text{val}}^{\text{en}\to\text{zh}} + \mathcal{L}_{\text{val}}^{\text{zh}\to\text{en}}\big),
+\end{equation}
+serializing the exact SentencePiece bytes and compressed English training vocabulary inside \texttt{best.pt}.
+
+To enable domain adaptation for scientific terminology without retraining from scratch, we added \texttt{--init-from} (reusing a checkpoint's tokenizer, architecture, and weights), \texttt{--extra-data} (ingesting custom \texttt{.jsonl} or \texttt{.tsv} parallel pairs), \texttt{--extra-repeat} (upsampling small high-value academic sets), and \texttt{--label-smoothing}.
+
+\subsection{Length-Normalized Beam Search with Repetition Penalty}
+
+At inference time, \texttt{TransformerMT.generate()} supports both greedy decoding and beam search ($B=3$) with GNMT length normalization~\cite{wu2016google}:
+\begin{equation}
+  S(\mathbf{y} \mid \mathbf{x}) = \frac{\sum_{t=1}^{|\mathbf{y}|} \log P(y_t \mid y_{<t}, \tilde{\mathbf{x}})}{\big((5 + |\mathbf{y}|) / 6\big)^{0.6}}.
+\end{equation}
+Special control tokens (\texttt{PAD}, \texttt{BOS}, \texttt{<2en>}, \texttt{<2zh>}) are masked to $-\infty$ at every step. Because future log-probabilities are non-positive, search terminates early as soon as the best completed hypothesis exceeds the admissible upper bound $s_{\text{live},0} / ((5 + L_{\max} - 1)/6)^{0.6}$.
+
+To suppress degenerative repetition loops observed in compact Transformers on long sentences (Section~\ref{sec:qual}), we incorporate an optional Keskar-style repetition penalty $\gamma \ge 1.0$: for every vocabulary token $v$ already appearing in the generated prefix $y_{1:t-1}$, its pre-softmax logit $z_v$ is adjusted as:
+\begin{equation}
+  \tilde{z}_v = \begin{cases}
+    z_v / \gamma, & \text{if } z_v > 0, \\
+    z_v \cdot \gamma, & \text{if } z_v \le 0.
+  \end{cases}
+\end{equation}
+Setting $\gamma = 1.0$ recovers exact baseline decoding for backward-compatible evaluation.
+
+\subsection{Lazy-Loaded Pretrained OPUS-MT Engine}
+
+While \texttt{evaluate\_pretrained.py} originally used OPUS-MT solely for offline benchmarking (capped at 96 tokens to match the scratch model), we abstracted a thread-safe \texttt{BidirectionalOpusTranslator} (\texttt{opus\_engine.py}) into the live web and document backend. Each direction (\texttt{en-zh} with \texttt{>>cmn\_Hans<<} tag, \texttt{zh-en}) is lazy-loaded on demand with SHA-256 weight verification, an expanded \textbf{256-token source / 384-token target} budget for long academic sentences, and \texttt{no\_repeat\_ngram\_size=4}.
+
+\section{Structure-Aware Academic PDF Parsing and Terminology Protection}
+\label{sec:academic}
+
+As illustrated in Figure~\ref{fig:arch}, translating scientific PDFs reliably requires solving layout parsing, span protection, terminology consistency, and visual rendering jointly.
+
+\subsection{Text Normalization and De-Hyphenation}
+
+PDF text extraction frequently emits typographic ligatures (\texttt{fi}, \texttt{fl}, \texttt{ff}, \texttt{ffi}, \texttt{ffl}, Unicode \texttt{U+FB00}--\texttt{U+FB04}), soft hyphens (\texttt{U+00AD}), and line-end hyphenated word breaks (\texttt{trans-\textbackslash nformer}). Our \texttt{clean\_pdf\_text()} normalizer maps ligatures to ASCII sequences, strips soft hyphens, and rejoins broken words via \texttt{(?<=[A-Za-z])[-‐‑]\textbackslash s*\textbackslash n\textbackslash s*(?=[a-z])} while preserving true capitalized or spaced compounds.
+
+\subsection{Font-Metadata Block Classification and Table Filtering}
+
+Using PyMuPDF's \texttt{get\_text("dict")} representation, we extract each text block's bounding box, dominant font size $s_b$ (weighted by character count), vertical line direction (filtering rotated side-margin stamps such as arXiv identifiers when $|d_x| < 0.5$), and two font-family character ratios:
+\begin{equation}
+  \rho_{\text{math}}(b) = \frac{c_{\text{math}}(b)}{c_{\text{total}}(b)}, \qquad
+  \rho_{\text{mono}}(b) = \frac{c_{\text{mono}}(b)}{c_{\text{total}}(b)},
+\end{equation}
+where $c_{\text{math}}$ counts non-whitespace characters rendered in mathematical fonts (\texttt{CMMI}, \texttt{CMSY}, \texttt{CMEX}, \texttt{STIX}, \texttt{CambriaMath}, \texttt{Symbol}, etc.) and $c_{\text{mono}}$ counts monospace code fonts (\texttt{CMTT}, \texttt{Courier}, \texttt{Mono}, \texttt{Consolas}, etc.). Let $s_{\text{body}}$ denote the document-wide median font size of prose blocks ($\ge 40$ chars).
+
+In addition, we invoke PyMuPDF's built-in \texttt{page.find\_tables()} to obtain table bounding boxes $\mathcal{T}_p$. Any non-caption block $b$ whose intersection-over-area with a table box satisfies $\mathrm{IoA}(b, T) = \frac{\mathrm{Area}(b \cap T)}{\mathrm{Area}(b)} \ge 0.60$ is isolated as a \texttt{table} block so numerical results are never shattered into garbled prose. Furthermore, in academic mode, native-text pages skip raster figure OCR (preventing axis tick labels from polluting body prose), while scanned image-only pages still invoke local \texttt{RapidOCR}. Table~\ref{tab:roles} details the complete 9-role block taxonomy.
+
+\begin{table*}[t]
+  \centering
+  \caption{Nine-role academic PDF block taxonomy in \texttt{document\_translation.py}, showing detection criteria, translation policy, and rendering behavior.}
+  \label{tab:roles}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabularx}{\textwidth}{>{\ttfamily}l X c X}
+    \toprule
+    \textrm{\textbf{Block Role}} & \textbf{Detection Criteria (Academic Mode)} & \textbf{Translate?} & \textbf{Rendering Policy} \\
+    \midrule
+    title     & Page 1, before \texttt{Abstract}, $s_b \ge 1.35\,s_{\text{body}}$, len $\le 220$ & Yes & 15.0pt (13.5pt SbS), dark ink \\
+    author    & Page 1, between \texttt{title} and \texttt{Abstract}; email/affiliation match & \textbf{No} & Preserved verbatim in muted gray \\
+    heading   & $s_b \ge 1.15\,s_{\text{body}}$, len $\le 140$, or \texttt{References} header & Yes & 12.5pt (11.5pt SbS), dark teal accent \\
+    caption   & Prefix \texttt{Fig./Figure/Table/Tab./Algorithm N:} & Yes & Distinct caption styling; never merged as body \\
+    body      & Standard prose; merged across columns and page breaks & Yes & 10.5pt (9.8pt SbS); bilingual or right-pane \\
+    code      & Monospace font ratio $\rho_{\text{mono}} \ge 0.65$ & \textbf{No} & Preserved verbatim in compact slate style \\
+    equation  & Math font ratio $\rho_{\text{math}} \ge 0.45$ or $\ge 2$ math symbols (non-prose) & \textbf{No} & Preserved verbatim without corruption \\
+    table     & $\mathrm{IoA}(b, T) \ge 0.60$ with \texttt{find\_tables()} rect (non-caption) & \textbf{No} & Omitted on right pane in SbS (left page keeps table) \\
+    reference & Blocks following \texttt{References/Bibliography} until \texttt{Appendix} & \textbf{No} & Preserved verbatim (authors, venues, DOIs intact) \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\subsection{Two-Column Order and Float-Aware Cross-Page Merging}
+
+Within each page, two-column bands with vertical overlap $\ge 25$pt are sorted left-column-first before full-width spans. Adjacent \texttt{body} blocks $(b_{k-1}, b_k)$ are merged whenever $|s_{b_{k-1}} - s_{b_k}| \le 1.5$pt, $b_{k-1}$ does not end with terminal punctuation, and $b_k$ starts with a lowercase letter or continuation punctuation. Crucially, across page boundaries $(p, p+1)$, academic papers frequently place floating figures, captions, tables, or code listings at the bottom of page $p$ or top of page $p+1$. Our \texttt{\_merge\_cross\_page\_paragraphs()} skips intervening floating roles $\{\texttt{caption}, \texttt{table}, \texttt{code}, \texttt{equation}\}$ to locate the last \texttt{body} block of page $p$ and the first \texttt{body} block of page $p+1$, merging split sentences seamlessly across pages.
+
+\subsection{Academic Guard: Segmentation, Span Protection, and Glossary}
+
+In \texttt{web\_translation.py}, we expanded the non-splitting abbreviation list to include academic markers (\texttt{et al.}, \texttt{Fig.}, \texttt{Figs.}, \texttt{Eq.}, \texttt{Eqs.}, \texttt{Tab.}, \texttt{Sec.}, \texttt{Ref.}, \texttt{vs.}, \texttt{cf.}, \texttt{Alg.}, \texttt{Def.}, \texttt{Thm.}, \texttt{Prop.}, \texttt{Lem.}, \texttt{App.}). Before chunking, \texttt{terminology.py} protects five span classes—display/inline LaTeX math (\texttt{\$\$...\$\$}, \texttt{\$...\$}), URLs/DOIs/arXiv IDs, numeric citations (\texttt{[1, 2-4]}), author-year citations (\texttt{(Vaswani et al., 2017)}), and figure/equation cross-references (\texttt{Fig. 1}, \texttt{Eq. (3)})—using numeric bracket sentinels (\texttt{[9001]}, \texttt{[9002]}, \dots) that sit inside the tokenizer's native ASCII digit vocabulary. After translation, \texttt{restore\_academic\_spans()} restores exact spans (handling tokenizer-inserted spaces or fullwidth brackets \texttt{【9001】}) and automatically re-attaches any citation or URL dropped by a small model before final punctuation.
+
+To address domain terminology gaps, \texttt{terminology.py} ships with a curated 110+ entry AI/CS bilingual glossary (automatically indexed for both \texttt{en}$\to$\texttt{zh} and \texttt{zh}$\to$\texttt{en}) alongside user-editable custom mappings (\texttt{source = target}) that enforce exact term translations and surface matched terms as interactive chips in the web UI.
+
+\subsection{Layout-Preserving Side-by-Side PDF Rendering}
+
+To solve the loss of figures and tables in reflowed PDFs, we implemented \texttt{output\_mode="side\_by\_side"} (now the default for PDFs): for each original page of dimensions $(W, H)$, we synthesize a double-width page $(2W, H)$, embed the exact original PDF page onto $[0, W] \times [0, H]$ via \texttt{show\_pdf\_page} at full vector fidelity, draw a subtle vertical divider at $x = W$, and typeset the corresponding translated blocks on $[W+m, 2W-m]$ using MuPDF's bundled offline CJK font. Overflow automatically continues onto a labeled continuation spread so zero text is ever clipped. Users may also select \texttt{bilingual} (interleaved muted-gray source + dark-ink translation) or \texttt{translated} (clean hierarchy-preserving translation).
+
+\section{Experiments and Quantitative Results}
+\label{sec:exp}
+
+\subsection{Training Dynamics of the Bidirectional Transformer}
+
+Figure~\ref{fig:loss} plots the 10-epoch training and validation NLL loss trajectories alongside validation perplexity $\mathrm{PPL} = \exp(\mathrm{NLL})$ recorded in \texttt{runs/mixed-zh-en/history.json}. Training averaged $\sim$108 seconds per epoch on CUDA.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.96\textwidth]{figures/fig2_training_dynamics.pdf}
+  \caption{Training and validation dynamics of our 3.22M-parameter bidirectional Transformer over 10 epochs on the 347,342-pair mixed corpus: (a) token-level NLL loss for training, directional validation, and unweighted mean validation; (b) corresponding validation perplexity $\exp(\mathrm{NLL})$ reduction.}
+  \label{fig:loss}
+\end{figure*}
+
+Both training NLL ($4.685 \to 3.193$) and mean validation NLL ($4.085 \to 3.370$) decrease monotonically through Epoch 10 without overfitting, reducing mean validation perplexity by \textbf{51.0\%} ($59.4 \to 29.1$). Notably, \texttt{en}$\to$\texttt{zh} exhibits higher token-level NLL ($3.944$, $\mathrm{PPL}=51.6$) than \texttt{zh}$\to$\texttt{en} ($2.797$, $\mathrm{PPL}=16.4$), reflecting higher per-token entropy for Chinese characters/subwords under a shared 8,000-piece vocabulary. The absence of overfitting confirms that the 2-layer $d_{\text{model}}=192$ model remains capacity-limited, leaving clear headroom for deeper configurations and domain fine-tuning.
+
+\subsection{Full Mixed Benchmark Comparison}
+
+We evaluate our Epoch-10 checkpoint (\texttt{best.pt}) and zero-shot \texttt{OPUS-MT} models on all 10,549 test sentences using beam size $B=3$ and \texttt{sacrebleu 2.5.1} (\texttt{tok:zh} for \texttt{en}$\to$\texttt{zh}, \texttt{tok:13a} for \texttt{zh}$\to$\texttt{en}). Figure~\ref{fig:bench} and Table~\ref{tab:main_eval} present the complete results, including copy-source baselines, domain-specific BLEU (\texttt{IWSLT 2017} TED vs \texttt{OpenSubtitles2016}), and Arabic numeral retention (\texttt{analyze\_numbers.py}).
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_benchmark_comparison.pdf}
+  \caption{Quantitative benchmark comparison on the 10,549-sentence mixed test set (Beam=3): (a) overall BLEU and chrF2 across both directions; (b) domain breakdown between TED talks (8,549 sents) and movie subtitles (2,000 sents); (c) Arabic numeral retention rate across the complete test split.}
+  \label{fig:bench}
+\end{figure*}
+
+\begin{table*}[t]
+  \centering
+  \caption{Complete evaluation metrics on the 10,549-sentence mixed test split (\texttt{mixed-v1}, Beam=3).}
+  \label{tab:main_eval}
+  \footnotesize
+  \setlength{\tabcolsep}{6pt}
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    \textbf{Model} & \textbf{Dir.} & \textbf{BLEU} & \textbf{chrF2} & \textbf{EM (\%)} & \textbf{TED BLEU} & \textbf{Subtitle BLEU} & \textbf{Numeral Ret.} \\
+    \midrule
+    Copy Source Baseline & \texttt{zh}$\to$\texttt{en} & 0.00 & 0.54 & 0.01 & --- & --- & --- \\
+    TransformerMT (3.22M) & \texttt{zh}$\to$\texttt{en} & 12.70 & 35.59 & 1.67 & 12.81 & 11.74 & 81.95\% \\
+    OPUS-MT (Pretrained) & \texttt{zh}$\to$\texttt{en} & \textbf{21.27} & \textbf{45.39} & \textbf{3.10} & \textbf{21.21} & \textbf{22.17} & \textbf{94.51\%} \\
+    \midrule
+    Copy Source Baseline & \texttt{en}$\to$\texttt{zh} & 0.09 & 0.95 & 0.01 & --- & --- & --- \\
+    TransformerMT (3.22M) & \texttt{en}$\to$\texttt{zh} & 16.48 & 16.08 & 0.33 & 16.56 & 15.04 & 79.91\% \\
+    OPUS-MT (Pretrained) & \texttt{en}$\to$\texttt{zh} & \textbf{21.79} & \textbf{19.83} & \textbf{0.68} & \textbf{21.73} & \textbf{22.16} & \textbf{92.15\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+Two key findings emerge:
+\begin{enumerate}
+  \item \textbf{Consistent Pretrained Advantage:} OPUS-MT outperforms our 3.22M scratch Transformer by \textbf{+8.57 BLEU} (+9.80 chrF2) on \texttt{zh}$\to$\texttt{en} and \textbf{+5.31 BLEU} (+3.75 chrF2) on \texttt{en}$\to$\texttt{zh}, while raising Arabic numeral retention from 81.95\% / 79.91\% to \textbf{94.51\% / 92.15\%}—a critical property for scientific papers dense with experimental metrics.
+  \item \textbf{Domain Sensitivity:} Our scratch model performs slightly better on TED talks than on subtitles (e.g., 16.56 vs 15.04 BLEU on \texttt{en}$\to$\texttt{zh}) because TED accounts for 65.9\% of training pairs, whereas OPUS-MT excels even more strongly on subtitles (22.17 / 22.16 BLEU), partly reflecting broader OPUS pretraining coverage.
+\end{enumerate}
+
+\subsection{Source-Length Degradation Analysis}
+
+Scientific papers are dominated by long, multi-clause sentences (often exceeding 25 English words). Figure~\ref{fig:len} and Table~\ref{tab:by_len} stratify test performance by source length.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.96\textwidth]{figures/fig4_length_degradation.pdf}
+  \caption{BLEU degradation across source-length buckets on the mixed test set. As sentences lengthen towards academic-paper complexity, the performance gap widens monotonically from $+4.40$ to $+5.93$ BLEU on \texttt{en}$\to$\texttt{zh} and from $+8.06$ to $+9.10$ BLEU on \texttt{zh}$\to$\texttt{en}.}
+  \label{fig:len}
+\end{figure*}
+
+\begin{table}[t]
+  \centering
+  \caption{BLEU scores stratified by source length.}
+  \label{tab:by_len}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{llrrr}
+    \toprule
+    \textbf{Dir.} & \textbf{Length Bucket ($n$)} & \textbf{Transf.} & \textbf{OPUS} & \textbf{$\Delta$ BLEU} \\
+    \midrule
+    \texttt{en}$\to$\texttt{zh} & 1--10 w (4,662)  & 18.58 & \textbf{22.98} & +4.40 \\
+                                & 11--25 w (4,302) & 17.01 & \textbf{22.24} & +5.23 \\
+                                & 26+ w (1,585)    & 14.74 & \textbf{20.67} & \textbf{+5.93} \\
+    \midrule
+    \texttt{zh}$\to$\texttt{en} & 1--20 c (5,395)  & 14.36 & \textbf{22.42} & +8.06 \\
+                                & 21--40 c (3,254) & 13.25 & \textbf{21.58} & +8.33 \\
+                                & 41+ c (1,900)    & 11.36 & \textbf{20.46} & \textbf{+9.10} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+On \texttt{en}$\to$\texttt{zh}, \texttt{TransformerMT} drops by \textbf{3.84 BLEU} between short (1--10 words) and long (26+ words) sentences ($18.58 \to 14.74$), whereas OPUS-MT declines by only 2.31 BLEU ($22.98 \to 20.67$). This widening gap quantitatively validates our decision to expose OPUS-MT with an expanded 256/384-token window as the recommended academic engine while keeping the scratch Transformer available for direct comparison.
+
+\subsection{Automated Verification of the Academic Pipeline}
+
+We implemented an automated test suite (\texttt{tests/test\_improvements.py}) covering 11 unit and end-to-end integration tests, executed in Python 3.12 with \texttt{PyMuPDF 1.26.6} and \texttt{PyTorch 2.x} (all \textbf{11/11 passing} in 1.16s):
+\begin{itemize}
+  \item \textbf{Terminology \& Span Guard (5 tests):} Verifies custom glossary parsing (\texttt{=}, \texttt{->}, \texttt{\textbackslash t}, \texttt{:}), bidirectional built-in glossary matching, sentinel protection/restoration across spaced and fullwidth brackets, dropped-citation recovery, and custom term post-enforcement.
+  \item \textbf{Academic Segmentation, Model \& Training (4 tests):} Verifies non-splitting on \texttt{Fig. 1}, \texttt{et al.}, \texttt{Eq. (2)}, and \texttt{Sec. 3.1}; greedy/beam generation with \texttt{repetition\_penalty=1.2}; \texttt{.tsv}/\texttt{.jsonl} extra-corpus loading; and live checkpoint inference on \texttt{runs/mixed-zh-en/best.pt}.
+  \item \textbf{Real Two-Page Academic PDF Pipeline (2 tests):} Synthesizes a 2-page PDF with repeated running headers, page numbers, 18pt title, author/email affiliation, hyphenated prose (\texttt{trans-\textbackslash nformer}), floating \texttt{Figure 1:} caption, Courier monospace code block, cross-page lowercase continuation, and \texttt{References}; verifies exact role classification, float-aware cross-page merging, and double-width \texttt{side\_by\_side} ($W_{\text{out}} = 2W_{\text{in}}$) and \texttt{bilingual} PDF generation.
+\end{itemize}
+
+\section{Qualitative Case Studies and Error Analysis}
+\label{sec:qual}
+
+Table~\ref{tab:cases} presents real translation outputs drawn directly from our test-set predictions (\texttt{predictions.jsonl}) and live academic-sentence testing, illustrating four concrete failure patterns and how our system addresses them.
+
+\begin{table*}[t]
+  \centering
+  \caption{Qualitative case studies from the mixed test set (\texttt{predictions.jsonl}) and academic prose testing.}
+  \label{tab:cases}
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Case / Phenomenon} & \textbf{Source (and Reference)} & \textbf{TransformerMT (3.22M)} & \textbf{OPUS-MT / Optimized Pipeline} \\
+    \midrule
+    \textbf{Test \#3 (\texttt{zh}$\to$\texttt{en})}\newline Lexical OOV compound &
+    棉花糖必须放在最上面\newline\textit{Ref: The marshmallow has to be on top.} &
+    The \textbf{cotton} must be on top. \textit{(literal subword mistranslation)} &
+    The \textbf{marshmallows} must be at the top. \textit{(accurate lexical choice)} \\
+    \midrule
+    \textbf{Test \#11 (\texttt{zh}$\to$\texttt{en})}\newline Repetition loop &
+    他们用了大量的时间 把意大利面条组装得越来越高 &
+    They \textbf{took a lot of time} to put it up \textbf{with a lot of time}. \textit{(loop)} &
+    They spent a lot of time putting the pasta up and up. \textit{(+ rep.\ penalty $\gamma>1$)} \\
+    \midrule
+    \textbf{Test \#2017 (\texttt{zh}$\to$\texttt{en})}\newline Clause omission &
+    经历了很多有趣的谈判和故事，我可以跟你们聊 走了9个国家，接触了17个非常有意思的博物馆 &
+    \dots I can talk to you about \textbf{nine countries}, and I've got about \textbf{17 very interesting museums}. &
+    I've been through a lot of interesting negotiations and stories, and I can talk to you. \textit{(omits numbers)} \\
+    \midrule
+    \textbf{Academic Sentence}\newline Citation \& early EOS &
+    As shown in Fig.~1, Vaswani et al.~(2017) propose the Transformer architecture based on self-attention [1, 2] with \texttt{\$d\_k=64\$}. &
+    \textit{Baseline:} 在菲格兰 1，Vaswani。 \textit{(split at \texttt{Fig.}/\texttt{et al.}; early EOS truncation)} &
+    \textit{Optimized:} Unsplit sentence; \texttt{Fig.~1}, \texttt{[1, 2]}, \texttt{\$d\_k=64\$} preserved; \texttt{self-attention} $\to$ 自注意力 matched; OPUS-MT full output. \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+Case \#3 and Case \#11 reveal why the 3.22M model struggles on specialized or multi-clause inputs (subword literalism and repetition loops), directly motivating both OPUS-MT integration and repetition-penalized decoding. Case \#2017 demonstrates that even strong pretrained models can occasionally omit trailing clauses under tight length budgets, underscoring the value of our expanded 256/384-token window and side-by-side original-page PDF layout so readers can always verify numbers against the source paper. Finally, the academic sentence case confirms that without abbreviation-aware segmentation and sentinel protection, a single \texttt{Fig. 1, Vaswani et al. (2017)} prefix collapses the baseline output into four garbled tokens, whereas our optimized pipeline preserves every citation, equation, and domain term cleanly.
+
+\section{Limitations and Future Work}
+\label{sec:future}
+
+While our pure-PyMuPDF approach achieves strong reliability with zero extra GPU overhead, several directions remain open for future work:
+\begin{enumerate}
+  \item \textbf{Large-Scale Academic Fine-Tuning:} Utilizing our new \texttt{train.py --init-from --extra-data --label-smoothing 0.1} workflow with bilingual scientific abstracts (e.g., arXiv/CNKI pairs) while scaling \texttt{TransformerMT} to 4--6 layers ($d_{\text{model}}=512, V=16{,}000$) to close the gap with pretrained baselines.
+  \item \textbf{Document-Level Coreference and Auto-Glossary Extraction:} Pre-scanning an entire paper to automatically extract defined acronyms (e.g., \emph{Vision-Language Model (VLM)}) and enforce consistent Chinese translations from page 1 through the appendix.
+  \item \textbf{In-Place Redaction and Markdown Export:} Extending \texttt{document\_translation.py} with optional in-place vector text replacement or bilingual Markdown export (with extracted figure PNGs) for seamless import into research note-taking tools, alongside optional local LLM backends (e.g., Qwen2.5) for discourse-level polishing.
+\end{enumerate}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We have presented a complete, reproducible bilingual Chinese--English neural machine translation system together with a targeted engineering suite for academic paper translation. Through rigorous benchmarking on 10,549 mixed test sentences, we quantified the strengths and length-dependent limitations of a compact 3.22M-parameter bidirectional Transformer relative to pretrained OPUS-MT models. Building on these empirical insights, we redesigned the document translation pipeline with font-metadata-guided block classification, table isolation, float-aware cross-page merging, academic span protection, bilingual terminology management, dual-engine web switching, and layout-preserving side-by-side PDF export. Together, these improvements transform a course-scale NMT prototype into a practical, verifiable tool for reading and translating scientific literature.
+
+\begin{thebibliography}{9}
+\footnotesize
+\bibitem{vaswani2017attention}
+A.~Vaswani, N.~Shazeer, N.~Parmar, J.~Uszkoreit, L.~Jones, A.~N. Gomez, \L.~Kaiser, and I.~Polosukhin, ``Attention is all you need,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~30, pp.~5998--6008, 2017.
+
+\bibitem{tiedemann2020opus}
+J.~Tiedemann and S.~Thottingal, ``OPUS-MT -- Building open translation services for the world,'' in \textit{Proceedings of the 22nd Annual Conference of the European Association for Machine Translation (EAMT)}, pp.~479--480, 2020.
+
+\bibitem{kudo2018sentencepiece}
+T.~Kudo and J.~Richardson, ``SentencePiece: A simple and language independent subword tokenizer and detokenizer for neural text processing,'' in \textit{Proceedings of EMNLP (System Demonstrations)}, pp.~66--71, 2018.
+
+\bibitem{johnson2017google}
+M.~Johnson, M.~Schuster, Q.~V. Le, M.~Krikun, Y.~Wu, Z.~Chen, N.~Thorat, F.~Vi{\'e}gas, M.~Wattenberg, G.~Corrado, M.~Hughes, and J.~Dean, ``Google's multilingual neural machine translation system: Enabling zero-shot translation,'' \textit{Transactions of the Association for Computational Linguistics (TACL)}, vol.~5, pp.~339--351, 2017.
+
+\bibitem{wu2016google}
+Y.~Wu, M.~Schuster, Z.~Chen, Q.~V. Le, M.~Norouzi, et~al., ``Google's neural machine translation system: Bridging the gap between human and machine translation,'' \textit{arXiv preprint arXiv:1609.08144}, 2016.
+
+\bibitem{cettolo2017iwslt}
+M.~Cettolo, M.~Federico, L.~Bentivogli, J.~Niehues, S.~St{\"u}ker, K.~Sudoh, K.~Yoshino, and C.~Federmann, ``Overview of the IWSLT 2017 evaluation campaign,'' in \textit{Proceedings of IWSLT}, pp.~2--14, 2017.
+
+\bibitem{lison2016opensubtitles}
+P.~Lison and J.~Tiedemann, ``OpenSubtitles2016: Extracting large parallel corpora from movie and TV subtitles,'' in \textit{Proceedings of LREC}, pp.~923--929, 2016.
+
+\bibitem{post2018sacrebleu}
+M.~Post, ``A call for clarity in reporting BLEU scores,'' in \textit{Proceedings of the Third Conference on Machine Translation (WMT)}, pp.~186--191, 2018.
+
+\bibitem{popovic2015chrf}
+M.~Popovi{\'c}, ``chrF: character n-gram F-score for automatic MT evaluation,'' in \textit{Proceedings of the Tenth Workshop on Statistical Machine Translation}, pp.~392--395, 2015.
+\end{thebibliography}
+
+\end{document}
